@@ -14,14 +14,10 @@ Only use for a matching installation. An incomplete operation may require manual
 
 ## ScreenConnect CMD (administrator)
 
-Close Rusty Inbox first. Confirm the installation uses `C:\ProgramData\RustyInbox\rusty-inbox.exe` and `C:\Users\Public\Desktop\Rusty Inbox.lnk`. Run in an elevated CMD session:
+> **STOP: Do not use the old command below. It creates a launcher that hides the application window.** A corrected full deployment is not yet available. To repair the launcher on an affected computer use the short command below and then reopen the application from the shortcut:
 
 ```cmd
-schtasks.exe /Create /TN RustyInboxBootstrap /SC ONCE /ST 00:00 /SD 01/01/2000 /RU SYSTEM /TR "cmd.exe /c exit 1" <NUL && powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $ErrorActionPreference=''Stop'';try{$b=(New-Object Net.WebClient).DownloadData(''https://raw.githubusercontent.com/tranzistori/Rusty-Inbox/637e06ece6a75aac705650d8640b2d2642144308/worker-production.ps1'');if([Convert]::ToBase64String((New-Object Security.Cryptography.SHA256Managed).ComputeHash($b))-ne''wViUaVVAJg7B+o7S1H7eX29pc47twSOltn713EOLou4=''){throw ''WORKER_HASH_MISMATCH''};[IO.File]::AppendAllText(''C:\Windows\System32\RustyInboxBootstrap.log'',''WORKER_HASH_OK''+[char]10);iex([Text.Encoding]::UTF8.GetString($b))}catch{[IO.File]::AppendAllText(''C:\Windows\System32\RustyInboxBootstrap.log'',($_.Exception.Message+[char]10));exit 1}';Set-ScheduledTask -TaskName 'RustyInboxBootstrap' -Action $a|Out-Null" && schtasks.exe /Run /TN RustyInboxBootstrap
+powershell.exe -NoProfile -Command "$p='C:\ProgramData\RustyInbox\rusty-qmlfix-launch.vbs';$s=[IO.File]::ReadAllText($p);$o='shell.Run Chr(34) & exe & Chr(34), 0, False';$n='shell.Run Chr(34) & exe & Chr(34), 1, False';if($s.Contains($o)){[IO.File]::WriteAllText($p,$s.Replace($o,$n),[Text.Encoding]::ASCII);'FIXED'}elseif($s.Contains($n)){'ALREADY_FIXED'}else{throw 'Unknown launcher; no changes'}"
 ```
 
-The command creates a SYSTEM task and requests an asynchronous run; success here does not mean installation completed. The one-time trigger is deliberately in the past; its warning is expected. The fixed task name prevents overlapping retries: if it already exists, the command refuses replacement. Check that the task is no longer running and inspect its result and logs before deleting it with `schtasks /Delete /TN RustyInboxBootstrap /F` and retrying.
-
-Check `C:\Windows\System32\RustyInboxBootstrap.log` for download/hash errors and the newest `C:\Windows\System32\RIF-*\task.log` containing `task=RustyInboxBootstrap` for `INSTALLER_EXIT=0` or `ALREADY_INSTALLED`; inspect its adjacent `installer-output.log` on failure. Logs accumulate; correlate by timestamp and task run time. Missing a final success line is not success.
-
-Existing target permissions are not hardened or validated; untrusted write access can permit privilege escalation or races. The worker retains backups, but in-place writes are not atomic and interruption can require manual recovery. Direct executable launches or other shortcuts do not receive the workaround.
+The old deployment command has been removed. This repair changes only the launcher; it does not install the attachment fix on an unpatched machine.

@@ -74,7 +74,7 @@ If Not fso.FileExists(exe) Then WScript.Quit 3
 Set shell = CreateObject("WScript.Shell")
 shell.Environment("PROCESS")("QML_DISABLE_DISK_CACHE") = "1"
 shell.CurrentDirectory = fso.GetParentFolderName(exe)
-shell.Run Chr(34) & exe & Chr(34), 0, False
+shell.Run Chr(34) & exe & Chr(34), 1, False
 '@
     [IO.File]::WriteAllText($launcher,$vbs,[Text.Encoding]::ASCII)
     SaveShortcut $shortcutStage $wscript "`"$launcher`" `"$exe`"" $dir "$exe,0"
@@ -101,7 +101,7 @@ If Not fso.FileExists(exe) Then WScript.Quit 3
 Set shell = CreateObject("WScript.Shell")
 shell.Environment("PROCESS")("QML_DISABLE_DISK_CACHE") = "1"
 shell.CurrentDirectory = fso.GetParentFolderName(exe)
-shell.Run Chr(34) & exe & Chr(34), 0, False
+shell.Run Chr(34) & exe & Chr(34), 1, False
 '@
     [IO.File]::WriteAllText($launcher,$vbs,[Text.Encoding]::ASCII)
     SaveShortcut $shortcutStage $wscript "`"$launcher`" `"$exe`"" $dir "$exe,0"
