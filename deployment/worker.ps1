@@ -3,7 +3,7 @@
 param(
  [Parameter(Mandatory)][ValidateSet('Fresh','Repair','Rollback')][string]$Mode,
  [Parameter(Mandatory)][string]$InstallDir,
- [string]$NativeRoot = (Join-Path $env:ProgramData 'RustyInboxNative'),
+ [string]$NativeRoot = (Join-Path ${env:ProgramFiles} 'RustyInboxNative'),
  [Parameter(Mandatory)][string]$ShortcutPath,
  [string]$ArchivePath,
  [string]$ArchiveSha256 = 'acd1794116ef4b3ea9b8055208d733e84c1deb42b33b874cd32cf5c581fac442',
@@ -12,10 +12,14 @@ param(
 )
 $ErrorActionPreference='Stop'
 $originalHash='e9a72a4713199e319958d850123122ef59724534f42492dfa2fc3eca4e9c7481'
+$patchedHash='b9072384b07c11cf8666623aefe1d1bd6f0c43a22c24a143b3b543af5cd8bd3a'
 $nativeHash='353667ee5a99ebc266fd47f71bc21853ac2c6126954d49d4ce34e6a149ab2133'
 $target=[IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 $linkPath=[IO.Path]::GetFullPath($ShortcutPath)
 $exe=Join-Path $target 'rusty-inbox.exe'
+$legacyNativeDir=Join-Path ([IO.Path]::GetDirectoryName($target)) 'RustyInbox-native-test'
+$legacyNativeExe=Join-Path $legacyNativeDir 'rusty-inbox.exe'
+$legacyVbs=Join-Path $target 'rusty-qmlfix-launch.vbs'
 $nativeRoot=[IO.Path]::GetFullPath($NativeRoot).TrimEnd('\')
 $nativeDir=Join-Path $nativeRoot 'rusty-native-gui'
 $nativeExe=Join-Path $nativeDir 'rusty-inbox.exe'
@@ -30,8 +34,29 @@ function CheckNoReparse($p) {
  while ($cur) { if (Test-Path -LiteralPath $cur) { if ((Get-Item -LiteralPath $cur -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point refused: $cur" } }; $cur=[IO.Path]::GetDirectoryName($cur) }
 }
 # Conservative ACL check: reject non-admin mutation rights, regardless of deny ACEs.
-function AssertTrustedPath($path) {
- $trusted=@('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+function AssertTrustedPath($path, [switch]$AllowShortcutDeleteOnly) {
+ if ($AllowShortcutDeleteOnly) {
+  if ([IO.Path]::GetExtension($path) -ine '.lnk') { throw 'Delete-only exception requires .lnk.' }
+  # Parent must reject untrusted child creation as well as delete and ACL writes.
+  AssertTrustedPath ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($path)))
+ }
+ # Trust only direct *user* members of the local Administrators group, never
+ # nested groups or all authenticated users. Resolve its localized name by SID.
+ if ($null -eq $script:rustyTrustedSids) {
+  $trusted=@('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+  $adminSid=New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
+  $groupName=$adminSid.Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+  $group=[ADSI]("WinNT://./$groupName,group")
+  foreach ($member in @($group.psbase.Invoke('Members'))) {
+   $entry=[ADSI]$member
+   if ($entry.SchemaClassName -ieq 'User') {
+    $sidBytes=$entry.psbase.InvokeGet('objectSid')
+    $trusted += (New-Object Security.Principal.SecurityIdentifier($sidBytes,0)).Value
+   }
+  }
+  $script:rustyTrustedSids=$trusted
+ }
+ $trusted=$script:rustyTrustedSids
  $cur=[IO.Path]::GetFullPath($path)
  $mustProtect=$cur
  if (!(Test-Path -LiteralPath $mustProtect)) { $mustProtect=[IO.Path]::GetDirectoryName($mustProtect) }
@@ -44,7 +69,8 @@ function AssertTrustedPath($path) {
    if ($owner -notin $trusted) { throw "Untrusted owner: $cur ($owner)" }
    # Creating unrelated children of an existing ancestor does not permit replacing
    # its protected child; DELETE_CHILD, DELETE, WRITE_DAC/OWNER still fail closed.
-   $mask=if ($cur -ieq $mustProtect) { 0x000D0156 } else { 0x000D0150 }
+   $mask=if ($cur -ieq $mustProtect) { 0x500D0156 } else { 0x500D0150 }
+   if ($AllowShortcutDeleteOnly -and $cur -ieq [IO.Path]::GetFullPath($path) -and !$item.PSIsContainer) { $mask = $mask -band (-bnot 0x00010040) }
    foreach ($ace in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
     if (($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
     if ($ace.AccessControlType -eq 'Allow' -and $ace.IdentityReference.Value -notin $trusted -and (([int]$ace.FileSystemRights -band $mask) -ne 0)) { throw "Untrusted write ACL: $cur ($($ace.IdentityReference.Value))" }
@@ -85,6 +111,12 @@ function GrantUsersReadExecute($p, [bool]$recursive) {
  AssertTree $p
 }
 function ValidateNativeLink($p) { $l=Link $p; if ($l.TargetPath -ine $nativeExe -or $l.Arguments -ne '' -or $l.WorkingDirectory -ine $nativeDir) { throw 'Native shortcut changed; refusing.' } }
+function CheckLegacyState {
+ CheckNoReparse $exe; CheckHash $exe $script:legacyExeHash
+ if ($script:legacyExeHash -eq $patchedHash) { CheckNoReparse ($exe+'.qmlfix-original'); CheckHash ($exe+'.qmlfix-original') $originalHash }
+ if ($script:legacyKind -eq 'test-native') { CheckNoReparse $legacyNativeExe; CheckHash $legacyNativeExe $nativeHash }
+ if ($script:legacyKind -eq 'vbs') { CheckNoReparse $legacyVbs; CheckHash $legacyVbs $script:legacyVbsHash }
+}
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -102,7 +134,7 @@ try {
  try { $locked=$mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked=$true; throw 'Abandoned deployment mutex: inspect prior state.' }
  if (!$locked) { throw 'Another deployment is running.' }
  $sys=[IO.Path]::GetFullPath((Join-Path $env:SystemRoot 'System32'))
- AssertTrustedPath $sys; AssertTrustedPath $nativeRoot; AssertTrustedPath $linkPath
+ AssertTrustedPath $sys; AssertTrustedPath $nativeRoot; AssertTrustedPath $linkPath -AllowShortcutDeleteOnly
  CheckNoReparse $target; CheckNoReparse $exe
  if ($nativeRoot -ieq $target -or $nativeRoot.StartsWith($target+'\',[StringComparison]::OrdinalIgnoreCase) -or $target.StartsWith($nativeRoot+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Original and native directories must be separate.' }
  if ([IO.Path]::GetPathRoot($target) -ine [IO.Path]::GetPathRoot($sys) -or [IO.Path]::GetPathRoot($nativeRoot) -ine [IO.Path]::GetPathRoot($sys) -or [IO.Path]::GetPathRoot($linkPath) -ine [IO.Path]::GetPathRoot($sys)) { throw 'Target, native root, shortcut and System32 staging must be on the same volume.' }
@@ -113,7 +145,10 @@ try {
  if ([IO.Path]::GetExtension($linkPath) -ine '.lnk') { throw 'Shortcut must end in .lnk' }
  if (-not (Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($target)) -PathType Container) -or -not (Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($nativeRoot)) -PathType Container) -or -not (Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($linkPath)) -PathType Container)) { throw 'Parent directories must exist.' }
  if ($Mode -eq 'Rollback') {
-   CheckHash $exe $originalHash; CheckHash $nativeExe $nativeHash
+   $rollbackHash=Hash $exe
+   if ($rollbackHash -ne $originalHash -and $rollbackHash -ne $patchedHash) { throw 'Unknown legacy executable.' }
+   if ($rollbackHash -eq $patchedHash) { CheckNoReparse ($exe+'.qmlfix-original'); CheckHash ($exe+'.qmlfix-original') $originalHash }
+   CheckHash $nativeExe $nativeHash
    if (!(Test-Path -LiteralPath $backup -PathType Leaf) -or !(Test-Path -LiteralPath $journal -PathType Leaf)) { throw 'Missing repair backup/journal.' }
    ValidateNativeLink $linkPath
    $expected=[IO.File]::ReadAllText($journal).Trim(); CheckHash $backup $expected
@@ -121,6 +156,8 @@ try {
    [IO.File]::Copy($backup,$shortcutStage,$false)
    $acl=Get-Acl -LiteralPath $linkPath; $linkAclBefore=$acl.Sddl; Set-Acl -LiteralPath $shortcutStage -AclObject $acl
    $replaced=Join-Path $private 'replaced.lnk'
+   AssertTrustedPath $linkPath -AllowShortcutDeleteOnly
+   if (!(Test-Path -LiteralPath $linkPath -PathType Leaf)) { throw 'Shortcut disappeared before replace.' }
    [IO.File]::Replace($shortcutStage,$linkPath,$replaced); $shortcutStage=$null
    Set-Acl -LiteralPath $linkPath -AclObject $acl
    if ((Get-Acl -LiteralPath $linkPath).Sddl -cne $linkAclBefore) { throw 'Shortcut ACL could not be preserved during rollback.' }
@@ -131,7 +168,9 @@ try {
    if ((Test-Path -LiteralPath $nativeRoot) -or (Test-Path -LiteralPath $linkPath)) { throw 'Fresh target or shortcut already exists; refusing.' }
  } else {
    if (!(Test-Path -LiteralPath $target -PathType Container) -or !(Test-Path -LiteralPath $linkPath -PathType Leaf)) { throw 'Repair requires original installation and shortcut.' }
-   CheckHash $exe $originalHash
+   $legacyExeHash=Hash $exe
+   if ($legacyExeHash -ne $originalHash -and $legacyExeHash -ne $patchedHash) { throw 'Unknown legacy executable.' }
+   if ($legacyExeHash -eq $patchedHash) { CheckNoReparse ($exe+'.qmlfix-original'); CheckHash ($exe+'.qmlfix-original') $originalHash }
    if (Test-Path -LiteralPath $nativeRoot) { throw 'Prior native package or backup exists; refusing to overwrite.' }
    $originalLinkHash=Hash $linkPath
    $originalLinkAcl=(Get-Acl -LiteralPath $linkPath).Sddl
@@ -141,9 +180,15 @@ try {
    $plainArgs='--headless '+$exe
    $recognizedConhost=($l.TargetPath -ieq $conhost -and ($l.Arguments -ieq $quotedArgs -or $l.Arguments -ieq $plainArgs))
    $recognizedDirect=($l.TargetPath -ieq $exe -and $l.Arguments -ceq '')
-   # Unknown script launchers are not accepted: the verified executable hash does
-   # not establish what a separate script runs or whether its contents are safe.
-   if ((!$recognizedConhost -and !$recognizedDirect) -or $l.WorkingDirectory -ine $target) { throw "Unrecognized original shortcut: $($l.TargetPath) $($l.Arguments)" }
+   $recognizedTest=($legacyExeHash -eq $patchedHash -and $l.TargetPath -ieq $legacyNativeExe -and $l.Arguments -ceq '' -and $l.WorkingDirectory -ieq $legacyNativeDir)
+   $recognizedVbs=($legacyExeHash -eq $patchedHash -and $l.TargetPath -ieq (Join-Path $env:SystemRoot 'System32\wscript.exe') -and $l.Arguments -ceq ('"'+$legacyVbs+'" "'+$exe+'"') -and $l.WorkingDirectory -ieq $target)
+   $legacyKind='original'
+   if ($recognizedTest) { $legacyKind='test-native' }
+   elseif ($recognizedVbs) {
+     $legacyKind='vbs'; CheckNoReparse $legacyVbs; $legacyVbsHash=Hash $legacyVbs
+     if ($legacyVbsHash -notin @('241b679c59205422496a5a328715f3c30321b7500b356f22078602f2a178fe9c','7c28b1f521d6a49d574743cae2912daf6e40aed1f58d2849b74af0d3c4525e0b','dc389235e3260a2c97022dd3c952bf2137b62ef86b4a2a8b0712faa2ebe3142c','e330010735fb1fbe899cafc83724688756899af7a5d010bafb7d18dfb1399124')) { throw 'Unknown VBS launcher.' }
+   } elseif ((!$recognizedConhost -and !$recognizedDirect) -or $l.WorkingDirectory -ine $target) { throw "Unrecognized original shortcut: $($l.TargetPath) $($l.Arguments)" }
+   CheckLegacyState
  }
  if ($ArchiveSha256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Release ZIP SHA-256 placeholder must be replaced.' }
  if (!$ArchivePath) {
@@ -179,8 +224,8 @@ try {
  $l=Link $shortcutStage; $l.TargetPath=$nativeExe; $l.Arguments=''; $l.WorkingDirectory=$nativeDir; $l.IconLocation=$nativeExe+',0'; $l.Save()
  ValidateNativeLink $shortcutStage
  if ($Mode -eq 'Repair') {
-   AssertTrustedPath $linkPath; CheckNoReparse $exe
-   CheckHash $exe $originalHash; CheckHash $linkPath $originalLinkHash
+   AssertTrustedPath $linkPath -AllowShortcutDeleteOnly; CheckNoReparse $exe
+   CheckLegacyState; CheckHash $linkPath $originalLinkHash
    if ((Get-Acl -LiteralPath $linkPath).Sddl -cne $originalLinkAcl) { throw 'Original shortcut ACL changed.' }
    NewPrivateDir $nativeRoot
    GrantUsersReadExecute $nativeRoot $false
@@ -191,20 +236,22 @@ try {
    $processes=@(Get-Process -Name 'rusty-inbox' -ErrorAction SilentlyContinue)
    foreach ($p in $processes) {
      try { $handle=$p.Handle; $size=32768; $buf=New-Object Text.StringBuilder $size; if (![RustyProcessNative]::QueryFullProcessImageName($handle,0,$buf,[ref]$size)) { throw 'QueryFullProcessImageName failed' }; $path=$buf.ToString() } catch { throw "Cannot validate process $($p.Id): $($_.Exception.Message)" }
-     if ($path -ieq $exe) { if (!$ForceClose) { throw 'Matching application is running; -ForceClose is required (unsaved work may be lost).' }; if (![RustyProcessNative]::TerminateProcess($handle,1)) { throw 'TerminateProcess failed' }; if (!$p.WaitForExit(15000)) { throw 'Could not stop matching process.' } }
+     if ($path -ieq $exe -or ($legacyKind -eq 'test-native' -and $path -ieq $legacyNativeExe)) { if (!$ForceClose) { throw 'Matching application is running; -ForceClose is required (unsaved work may be lost).' }; if (![RustyProcessNative]::TerminateProcess($handle,1)) { throw 'TerminateProcess failed' }; if (!$p.WaitForExit(15000)) { throw 'Could not stop matching process.' } }
    }
-   CheckHash $exe $originalHash
-   AssertTrustedPath $linkPath; CheckNoReparse $exe
+   CheckLegacyState
+   AssertTrustedPath $linkPath -AllowShortcutDeleteOnly; CheckNoReparse $exe
    CheckHash $linkPath $originalLinkHash
    if ((Get-Acl -LiteralPath $linkPath).Sddl -cne $originalLinkAcl) { throw 'Original shortcut ACL changed.' }
 
    [IO.Directory]::Move($stage,$nativeDir); $stage=$null
    $acl=Get-Acl -LiteralPath $linkPath; Set-Acl -LiteralPath $shortcutStage -AclObject $acl
    $replaced=Join-Path $private 'replaced.lnk'
+   AssertTrustedPath $linkPath -AllowShortcutDeleteOnly
+   if (!(Test-Path -LiteralPath $linkPath -PathType Leaf)) { throw 'Shortcut disappeared before replace.' }
    [IO.File]::Replace($shortcutStage,$linkPath,$replaced); $shortcutStage=$null
    Set-Acl -LiteralPath $linkPath -AclObject $acl
    if ((Get-Acl -LiteralPath $linkPath).Sddl -cne $originalLinkAcl) { throw 'Original shortcut ACL could not be preserved.' }
-   ValidateNativeLink $linkPath; CheckHash $exe $originalHash; CheckHash $nativeExe $nativeHash
+   ValidateNativeLink $linkPath; CheckLegacyState; CheckHash $nativeExe $nativeHash
    Write-Output "REPAIR_OK; original binary untouched; backup $backup"
  } else {
    # Stage needs a versioned subdirectory, since both modes use the same direct shortcut.
