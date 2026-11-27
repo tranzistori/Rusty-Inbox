@@ -1,0 +1,23 @@
+pkgbase = rusty-inbox
+	pkgdesc = Fast native email client: Rust IMAP/SMTP engine, Qt 6 QML interface, Smart Inbox, undo send, keyboard-first
+	pkgver = 0.2.1
+	pkgrel = 1
+	url = https://github.com/karem505/rusty-inbox
+	arch = x86_64
+	arch = aarch64
+	license = MIT OR Apache-2.0
+	makedepends = cargo
+	makedepends = clang
+	depends = qt6-base
+	depends = qt6-declarative
+	depends = qt6-webengine
+	depends = qt6-svg
+	depends = gcc-libs
+	depends = glibc
+	depends = hicolor-icon-theme
+	optdepends = xdg-utils: open links and make Rusty Inbox the mailto handler
+	options = !lto
+	source = rusty-inbox-0.2.1.tar.gz::https://github.com/karem505/rusty-inbox/archive/v0.2.1.tar.gz
+	sha256sums = 5455aa40d12b16cb18426b6ac4b444fc310f9de514385b0737811306a04f6d47
+
+pkgname = rusty-inbox

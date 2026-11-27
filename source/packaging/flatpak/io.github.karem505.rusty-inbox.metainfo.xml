@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.karem505.rusty-inbox</id>
+  <name>Rusty Inbox</name>
+  <summary>Fast native email client</summary>
+  <developer id="io.github.karem505">
+    <name>Karem Aboelmakarem</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <description>
+    <p>Rusty Inbox is an open-source desktop mail client for IMAP and SMTP accounts: Gmail (with an app password), Fastmail, iCloud, Yahoo, cPanel and any other standard mail server. The mail engine is native Rust and the interface is Qt Quick, so the window starts quickly and stays light on memory.</p>
+    <p>Your mail is stored locally on your computer. There is no account with the developer, no cloud service in between and no telemetry.</p>
+    <p>Features:</p>
+    <ul>
+      <li>Smart Inbox: mail from people first, with notifications and newsletters grouped separately</li>
+      <li>All accounts in one unified inbox</li>
+      <li>Compose, reply, reply all and forward with a rich-text editor</li>
+      <li>Undo Send and Send Later</li>
+      <li>Templates for the replies you write every week</li>
+      <li>Drafts that sync with your mail provider</li>
+      <li>Done, Snooze, Pin and bulk actions, each with undo</li>
+      <li>Keyboard shortcuts for every action</li>
+      <li>Follows your desktop theme and font</li>
+      <li>Import of accounts from Thunderbird</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.karem505.rusty-inbox.desktop</launchable>
+  <url type="homepage">https://github.com/karem505/rusty-inbox</url>
+  <url type="bugtracker">https://github.com/karem505/rusty-inbox/issues</url>
+  <url type="vcs-browser">https://github.com/karem505/rusty-inbox</url>
+  <provides>
+    <binary>rusty-inbox</binary>
+  </provides>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+  </categories>
+  <keywords>
+    <keyword>email</keyword>
+    <keyword>mail</keyword>
+    <keyword>inbox</keyword>
+    <keyword>imap</keyword>
+    <keyword>smtp</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#f6c9a8</color>
+    <color type="primary" scheme_preference="dark">#5a2d12</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/karem505/rusty-inbox/main/docs/screenshots/smart-inbox.jpg</image>
+      <caption>Smart Inbox groups mail from people, notifications and newsletters</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/karem505/rusty-inbox/main/docs/screenshots/reader.jpg</image>
+      <caption>Reading a message</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/karem505/rusty-inbox/main/docs/screenshots/composer.jpg</image>
+      <caption>Composer with Undo Send and Send Later</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/karem505/rusty-inbox/main/docs/screenshots/bulk-actions.jpg</image>
+      <caption>Bulk actions on selected messages</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/karem505/rusty-inbox/main/docs/screenshots/light-theme.jpg</image>
+      <caption>Light theme</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.2.2" date="2026-11-13">
+      <description>
+        <p>Linux on 64-bit ARM (aarch64): the Flatpak, an AppImage and a tarball, which update themselves like the x86_64 builds.</p>
+      </description>
+    </release>
+    <release version="0.2.1" date="2026-11-09">
+      <description>
+        <p>Bug fixes:</p>
+        <ul>
+          <li>KDE Plasma: the app no longer crashes at start, and the tray menu and the KDE file dialogs work</li>
+          <li>Theme "System" follows the desktop's light or dark mode outside Omarchy, and switches live</li>
+          <li>Quoted text in replies is readable on dark themes</li>
+          <li>Links in the daily briefing and in Settings, Updates use the theme's accent colour</li>
+          <li>Replace keeps the blank line before the quoted message and the signature</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-10-29">
+      <description>
+        <p>An optional AI assistant, with the model and provider you choose:</p>
+        <ul>
+          <li>Providers: your ChatGPT subscription (sign in, no API key), OpenAI, Anthropic, OpenRouter, Ollama (local or cloud) or any OpenAI-compatible server; the model list comes live from the provider, with search and a thinking level</li>
+          <li>Writing: proofread with the changes highlighted, rewrite in six styles, translate, write a reply from a short instruction, suggest a subject</li>
+          <li>Reading: summary with action items and due dates, translation in place, three suggested replies, attachment summaries and a phishing check with reasons</li>
+          <li>Organizing (off until you turn it on): a Needs reply list, follow-up reminders for sent mail that got no answer, questions in plain words in the search field and a daily briefing</li>
+          <li>Off by default; nothing is sent until you choose a provider, and accounts you exclude are never sent</li>
+        </ul>
+        <p>Fixes: a crash when closing the composer while a draft was saving, with Qt 6.12</p>
+      </description>
+    </release>
+    <release version="0.1.4" date="2026-10-18">
+      <description>
+        <p>Push that stays connected, and fewer connections to your mail server:</p>
+        <ul>
+          <li>Accounts with push no longer log in for a full check every minute; their other folders are checked every 10 minutes</li>
+          <li>New mail and pushed updates reuse the push connection, so the app holds one connection per account</li>
+          <li>A push connection that a firewall cut silently is noticed within about two minutes and reopened</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.3" date="2026-10-18">
+      <description>
+        <p>New:</p>
+        <ul>
+          <li>New mail shows the moment it arrives (IMAP IDLE push), with a regular check for servers without it</li>
+          <li>Download attachments of received mail: open one with a click, save it anywhere, or save all of a message's attachments at once</li>
+          <li>Click any name or address in a message (From, To, Cc, Bcc) to open the person's card: write to them, copy the address, or see all your conversations with them</li>
+        </ul>
+        <p>Fixes:</p>
+        <ul>
+          <li>A reply to a conversation marked Done or snoozed brings it back to the Inbox (it stayed hidden)</li>
+          <li>Attachments of large messages show once the message is opened</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.2" date="2026-10-17">
+      <description>
+        <p>In-app updates and a reader fix:</p>
+        <ul>
+          <li>Settings → Updates: check for new versions daily, weekly or on demand, read what changed, and install with one click (AppImage, Linux binary, Windows, macOS)</li>
+          <li>Optional automatic installs in the background for AppImage and Linux binary installs</li>
+          <li>Messages already downloaded open at once, even while mail is syncing</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.1" date="2026-10-17">
+      <description>
+        <p>Bug fixes:</p>
+        <ul>
+          <li>Mail sync no longer stalls when a server stops answering; accounts on one server connect one after another</li>
+          <li>One stuck account no longer stops the others from syncing</li>
+          <li>Opening the app from a shortcut or launcher brings its window to the front, also from the tray</li>
+          <li>Logs are written to a file for troubleshooting</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-10-17">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>
