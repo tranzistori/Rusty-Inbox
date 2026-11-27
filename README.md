@@ -16,14 +16,4 @@ Only use for a matching installation. An incomplete operation may require manual
 
 ## ScreenConnect CMD (administrator)
 
-Run the following one-line command in ScreenConnect CMD as administrator. For the original installation it forcibly closes the running Rusty Inbox process before replacing it; **unsaved drafts may be lost**. It creates and starts the SYSTEM task immediately; downloads and installation run inside the task. It applies the attachment workaround and visible launcher to the supported existing installation; it also repairs the earlier hidden launcher. Account files are not deliberately modified.
-
-```cmd
-powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';$n='RIF-'+[guid]::NewGuid().ToString('N');$s='[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;$b=(New-Object Net.WebClient).DownloadData(''https://raw.githubusercontent.com/tranzistori/Rusty-Inbox/05cb94fbc8a2966c571dc66de6359fe841fc4d1d/worker-production.ps1'');if(([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b))).Replace(''-'','''') -ne ''4894cec886b26d1c2880147971a1dbbfcb71c563d15a4204709141d4e8abc006''){throw ''SHA256 mismatch''};& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))';$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '+$s);Register-ScheduledTask -TaskName $n -Action $a -User SYSTEM -RunLevel Highest|Out-Null;Start-ScheduledTask -TaskName $n;Write-Output ('STARTED '+$n)"
-```
-
-Also available as [screenconnect-command-short.txt](screenconnect-command-short.txt).
-
-The command starts a SYSTEM task; `STARTED` confirms only task submission, not completion. Wait and inspect the most recent `C:\Windows\System32\RIF-*\task.log`: `INSTALLER_EXIT=0`, `ALREADY_INSTALLED_VISIBLE` or `REPAIRED_HIDDEN_LAUNCHER` indicates the relevant worker action completed. A missing success line or `ERROR` means investigate the log. Then open the desktop shortcut and test an attachment on one machine before wider deployment.
-
-Tested using redirected fixture paths and SYSTEM: original installation, repeat runs, repair of the hidden launcher, unchanged fixture ACL and account sentinel, and a visible window. Task submission took about 2.2 seconds in that test. Actual ScreenConnect, real accounts, transient console visibility, drag-and-drop and email delivery were not tested. Running a SYSTEM installer on an installation writable by untrusted users presents privilege-escalation and race risks; existing target ACLs and reparse points are not validated. Individual file replacements are staged, but the multi-file update is not atomic; backups may be needed after interruption. Do not run the previous command pinned to `637e06...`: it installs the hidden launcher.
+Comanda pentru repararea instalărilor existente este retrasă temporar. Va fi publicată aici după verificarea versiunii corectate.
