@@ -14,7 +14,13 @@ Only use for a matching installation. An incomplete operation may require manual
 
 ## ScreenConnect CMD (administrator)
 
-Close Rusty Inbox normally first. For existing Windows x64 installations at `C:\ProgramData\RustyInbox` with the public desktop shortcut, copy the **entire one-line command** from [screenconnect-command.txt](screenconnect-command.txt) and run it in ScreenConnect CMD as administrator. It applies the attachment workaround and the visible launcher; it also repairs the earlier hidden launcher. Account files are not deliberately modified.
+Close Rusty Inbox normally first. Run the following one-line command in ScreenConnect CMD as administrator. It creates and starts the SYSTEM task immediately; downloads and installation run inside the task. It applies the attachment workaround and visible launcher to the supported existing installation; it also repairs the earlier hidden launcher. Account files are not deliberately modified.
+
+```cmd
+powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';$n='RIF-'+[guid]::NewGuid().ToString('N');$s='[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;$b=(New-Object Net.WebClient).DownloadData(''https://raw.githubusercontent.com/tranzistori/Rusty-Inbox/7148f0312c100f1f8e8b007cf58659cb91da106a/worker-production.ps1'');if(([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b))).Replace(''-'','''') -ne ''070530db4b58ca4fd511aac12fc8dea1d4c0d00e3f0d9121e516e099db5425e0''){throw ''SHA256 mismatch''};& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))';$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '+$s);Register-ScheduledTask -TaskName $n -Action $a -User SYSTEM -RunLevel Highest|Out-Null;Start-ScheduledTask -TaskName $n;Write-Output ('STARTED '+$n)"
+```
+
+Also available as [screenconnect-command-short.txt](screenconnect-command-short.txt).
 
 The command starts a SYSTEM task; `STARTED` confirms only task submission, not completion. Wait and inspect the most recent `C:\Windows\System32\RIF-*\task.log`: `INSTALLER_EXIT=0`, `ALREADY_INSTALLED_VISIBLE` or `REPAIRED_HIDDEN_LAUNCHER` indicates the relevant worker action completed. A missing success line or `ERROR` means investigate the log. Then open the desktop shortcut and test an attachment on one machine before wider deployment.
 
