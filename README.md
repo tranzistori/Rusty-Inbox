@@ -14,10 +14,8 @@ Only use for a matching installation. An incomplete operation may require manual
 
 ## ScreenConnect CMD (administrator)
 
-> **STOP: Do not use the old command below. It creates a launcher that hides the application window.** A corrected full deployment is not yet available. To repair the launcher on an affected computer use the short command below and then reopen the application from the shortcut:
+Close Rusty Inbox normally first. For existing Windows x64 installations at `C:\ProgramData\RustyInbox` with the public desktop shortcut, copy the **entire one-line command** from [screenconnect-command.txt](screenconnect-command.txt) and run it in ScreenConnect CMD as administrator. It applies the attachment workaround and the visible launcher; it also repairs the earlier hidden launcher. Account files are not deliberately modified.
 
-```cmd
-powershell.exe -NoProfile -Command "$p='C:\ProgramData\RustyInbox\rusty-qmlfix-launch.vbs';$s=[IO.File]::ReadAllText($p);$o='shell.Run Chr(34) & exe & Chr(34), 0, False';$n='shell.Run Chr(34) & exe & Chr(34), 1, False';if($s.Contains($o)){[IO.File]::WriteAllText($p,$s.Replace($o,$n),[Text.Encoding]::ASCII);'FIXED'}elseif($s.Contains($n)){'ALREADY_FIXED'}else{throw 'Unknown launcher; no changes'}"
-```
+The command starts a SYSTEM task; `STARTED` confirms only task submission, not completion. Wait and inspect the most recent `C:\Windows\System32\RIF-*\task.log`: `INSTALLER_EXIT=0`, `ALREADY_INSTALLED_VISIBLE` or `REPAIRED_HIDDEN_LAUNCHER` indicates the relevant worker action completed. A missing success line or `ERROR` means investigate the log. Then open the desktop shortcut and test an attachment on one machine before wider deployment.
 
-The old deployment command has been removed. This repair changes only the launcher; it does not install the attachment fix on an unpatched machine.
+Tested using redirected fixture paths and SYSTEM: original installation, repeat runs, repair of the hidden launcher, unchanged fixture ACL and account sentinel, and a visible window. Task submission took about 2.2 seconds in that test. Actual ScreenConnect, real accounts, transient console visibility, drag-and-drop and email delivery were not tested. Running a SYSTEM installer on an installation writable by untrusted users presents privilege-escalation and race risks; existing target ACLs and reparse points are not validated. Individual file replacements are staged, but the multi-file update is not atomic; backups may be needed after interruption. Do not run the previous command pinned to `637e06...`: it installs the hidden launcher.

@@ -10,6 +10,7 @@ try {
   $acl.AddAccessRule($rule)
  }
  [IO.Directory]::CreateDirectory($root,$acl)|Out-Null
+ if ($PSCommandPath) { [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $PSCommandPath) 'log-path.txt'),$log) }
  function Log($s) { [IO.File]::AppendAllText($log,((Get-Date -Format o)+' '+$s+"`r`n")) }
  Log ('START task=RustyInboxBootstrap identity='+[Security.Principal.WindowsIdentity]::GetCurrent().Name)
  [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
@@ -29,29 +30,33 @@ try {
   $shell=New-Object -ComObject WScript.Shell;$shortcut=$shell.CreateShortcut($link)
   $dir=[IO.Path]::GetDirectoryName($exe);$vbs=Join-Path $dir 'rusty-qmlfix-launch.vbs'
   $wscript=Join-Path $env:SystemRoot 'System32\wscript.exe'
-  if ($shortcut.TargetPath -ieq $wscript -and $shortcut.Arguments -ceq ('"'+$vbs+'" "'+$exe+'"') -and (Test-Path -LiteralPath $vbs -PathType Leaf) -and (Get-FileHash -LiteralPath $vbs).Hash -in @('241b679c59205422496a5a328715f3c30321b7500b356f22078602f2a178fe9c','7c28b1f521d6a49d574743cae2912daf6e40aed1f58d2849b74af0d3c4525e0b') -and (Test-Path -LiteralPath ($link+'.qmlfix-original') -PathType Leaf) -and (Test-Path -LiteralPath ($exe+'.qmlfix-original') -PathType Leaf) -and (Get-FileHash -LiteralPath ($exe+'.qmlfix-original')).Hash -ieq $orig) { Log 'ALREADY_INSTALLED';exit 0 }
+  if ($shortcut.TargetPath -ieq $wscript -and $shortcut.Arguments -ceq ('"'+$vbs+'" "'+$exe+'"') -and (Test-Path -LiteralPath $vbs -PathType Leaf) -and (Test-Path -LiteralPath ($link+'.qmlfix-original') -PathType Leaf) -and (Test-Path -LiteralPath ($exe+'.qmlfix-original') -PathType Leaf) -and (Get-FileHash -LiteralPath ($exe+'.qmlfix-original')).Hash -ieq $orig) {
+   $old='shell.Run Chr(34) & exe & Chr(34), 0, False';$new='shell.Run Chr(34) & exe & Chr(34), 1, False'
+   $content=[IO.File]::ReadAllText($vbs)
+   $vbsHash=(Get-FileHash -LiteralPath $vbs -Algorithm SHA256).Hash
+   if ($vbsHash -in @('dc389235e3260a2c97022dd3c952bf2137b62ef86b4a2a8b0712faa2ebe3142c','e330010735fb1fbe899cafc83724688756899af7a5d010bafb7d18dfb1399124')) { Log 'ALREADY_INSTALLED_VISIBLE';exit 0 }
+   if ((Get-FileHash -LiteralPath $vbs).Hash -notin @('241b679c59205422496a5a328715f3c30321b7500b356f22078602f2a178fe9c','7c28b1f521d6a49d574743cae2912daf6e40aed1f58d2849b74af0d3c4525e0b') -or -not $content.Contains($old) -or $content.Contains($new)) { throw 'Unknown VBS launcher; refusing repair' }
+   $backupVbs=$vbs+'.hidden-original';$stageVbs=$vbs+'.repair-stage'
+   if ((Test-Path -LiteralPath $backupVbs) -or (Test-Path -LiteralPath $stageVbs)) { throw 'Existing launcher repair files; refusing repair' }
+   [IO.File]::WriteAllText($stageVbs,$content.Replace($old,$new),[Text.Encoding]::ASCII)
+   Set-Acl -LiteralPath $stageVbs -AclObject (Get-Acl -LiteralPath $vbs)
+   [IO.File]::Replace($stageVbs,$vbs,$backupVbs)
+   if (-not ([IO.File]::ReadAllText($vbs).Contains($new))) { throw 'Launcher repair verification failed' }
+   Log 'REPAIRED_HIDDEN_LAUNCHER';exit 0
+  }
   $action='Upgrade'
  } else { throw 'Unknown executable hash; refusing to modify' }
  Log ('INSTALLER_START action='+$action)
- Log 'TARGET_ACL_UNCHANGED_AND_NOT_VALIDATED'
+ Log 'TARGET_ACL_NOT_VALIDATED'
  $src=Join-Path $root 'install-patch-no-console.ps1';$text=[IO.File]::ReadAllText($src)
+ $hidden='shell.Run Chr(34) & exe & Chr(34), 0, False';$visible='shell.Run Chr(34) & exe & Chr(34), 1, False'
+ if (([regex]::Matches($text,[regex]::Escape($hidden))).Count -ne 2) { throw 'Unexpected pinned launcher contents' }
+ $text=$text.Replace($hidden,$visible)
+ Log 'PATCHED_PINNED_INSTALLER_LAUNCHER_VISIBLE'
  $needle='[IO.File]::Replace('; if (([regex]::Matches($text,[regex]::Escape($needle))).Count -ne 5) { throw 'Unexpected installer replacement sites' }
- $fn=@'
-function PreserveFile([string]$source,[string]$destination,[string]$journal) {
- [IO.File]::Copy($destination,$journal,$false)
- $inputStream=[IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
- try { $outputStream=[IO.File]::Open($destination,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None)
-  try { $inputStream.CopyTo($outputStream);$outputStream.SetLength($inputStream.Length);$outputStream.Flush($true) } finally { $outputStream.Dispose() }
- } finally { $inputStream.Dispose() }
- [IO.File]::Delete($source)
-}
-'@
- $text=$text.Replace($needle,'PreserveFile(')
- # PowerShell function calls use space-separated arguments rather than .NET syntax.
- $text=$text.Replace('PreserveFile($stage,$exe,$oldExe)','PreserveFile $stage $exe $oldExe').Replace('PreserveFile($shortcutStage,$shortcut,$oldShortcut)','PreserveFile $shortcutStage $shortcut $oldShortcut')
- $marker=[string]::Concat('$ErrorActionPreference=',[char]39,'Stop',[char]39); if (-not $text.Contains($marker)) { throw 'Installer marker missing' }; $text=$text.Replace($marker,($marker+"`r`n"+$fn))
- $adjusted=Join-Path $root 'install-preserve-acl.ps1';[IO.File]::WriteAllText($adjusted,$text,[Text.Encoding]::UTF8)
- Log 'INSTALLER_ADAPTED_IN_PLACE_WRITES_NOT_ATOMIC'
+ $text=$text.Replace('[IO.File]::Replace($stage,$exe,$oldExe)', 'Set-Acl -LiteralPath $stage -AclObject (Get-Acl -LiteralPath $exe); [IO.File]::Replace($stage,$exe,$oldExe)').Replace('[IO.File]::Replace($shortcutStage,$shortcut,$oldShortcut)', 'Set-Acl -LiteralPath $shortcutStage -AclObject (Get-Acl -LiteralPath $shortcut); [IO.File]::Replace($shortcutStage,$shortcut,$oldShortcut)')
+ $adjusted=Join-Path $root 'install-visible.ps1';[IO.File]::WriteAllText($adjusted,$text,[Text.Encoding]::UTF8)
+ Log 'INSTALLER_USES_ATOMIC_REPLACEMENT'
  & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $adjusted -Action $action -ExePath 'C:\ProgramData\RustyInbox\rusty-inbox.exe' -ShortcutPath 'C:\Users\Public\Desktop\Rusty Inbox.lnk' -PatchPath (Join-Path $root 'rusty-inbox-patched.exe') *>> (Join-Path $root 'installer-output.log')
  $code=$LASTEXITCODE
  Log ('INSTALLER_EXIT='+$code)
