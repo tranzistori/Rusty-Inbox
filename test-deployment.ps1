@@ -36,7 +36,18 @@ function RunWorker($expected) {
  if(!$text.Contains($expected) -or !$text.Contains('identity=NT AUTHORITY\SYSTEM')){throw 'SYSTEM worker failed'}
  if((Get-Acl $exe).Sddl -cne $aclExe -or (Get-Acl $link).Sddl -cne $aclLink -or (Get-FileHash $sentinel).Hash -ne $accountHash){throw 'ACL or account sentinel changed'}
 }
+# Real upstream application in the interactive fixture profile; SYSTEM cannot
+# necessarily send WM_CLOSE across sessions and must fall back to termination.
+$running=Start-Process -FilePath $exe -WorkingDirectory $base -PassThru
+Start-Sleep -Seconds 8
+if ($running.HasExited) { throw 'Original fixture app exited before install' }
+Write-Host "ORIGINAL_RUNNING pid=$($running.Id)"
 RunWorker 'INSTALLER_EXIT=0'
+$running.Refresh();if (!$running.HasExited) { throw 'Original fixture process still running' }
+$installLog=Get-ChildItem $base -Filter task.log -Recurse | Where-Object { (Get-Content $_.FullName -Raw).Contains('INSTALLER_EXIT=0') } | Select-Object -First 1
+$installText=Get-Content $installLog.FullName -Raw
+if (!$installText.Contains("STOP_FORCE pid=$($running.Id)") -or !$installText.Contains("STOPPED pid=$($running.Id)")) { throw 'Process stop was not logged' }
+Write-Host "FORCE_FALLBACK=$($installText.Contains('STOP_FORCE pid='+$running.Id))"
 if((Get-FileHash $exe).Hash -ne 'b9072384b07c11cf8666623aefe1d1bd6f0c43a22c24a143b3b543af5cd8bd3a'){throw 'patch mismatch'}
 $vbs=Join-Path $base 'rusty-qmlfix-launch.vbs';$v=[IO.File]::ReadAllText($vbs)
 if(!$v.Contains('shell.Run Chr(34) & exe & Chr(34), 1, False')){throw 'launcher hidden'}

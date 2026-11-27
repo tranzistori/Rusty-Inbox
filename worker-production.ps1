@@ -46,6 +46,40 @@ try {
   }
   $action='Upgrade'
  } else { throw 'Unknown executable hash; refusing to modify' }
+ # The operator authorized forced closure of this exact installation. A process
+ # handle pins identity so PID reuse cannot redirect termination.
+ Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class RIFProcess {
+ [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+ [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr handle, int flags, StringBuilder path, ref int size);
+ [DllImport("kernel32.dll", SetLastError=true)] public static extern bool TerminateProcess(IntPtr handle, uint exitCode);
+ [DllImport("kernel32.dll", SetLastError=true)] public static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+ [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+}
+'@
+ $name=[IO.Path]::GetFileName($exe).Replace("'","''")
+ foreach ($candidate in @(Get-CimInstance Win32_Process -Filter "Name='$name'")) {
+  if (-not $candidate.ExecutablePath) { throw "Cannot establish executable path for PID $($candidate.ProcessId); refusing to proceed" }
+  if ([IO.Path]::GetFullPath($candidate.ExecutablePath) -ine [IO.Path]::GetFullPath($exe)) { continue }
+  $h=[RIFProcess]::OpenProcess(0x101001,$false,[int]$candidate.ProcessId)
+  if ($h -eq [IntPtr]::Zero) { throw "Cannot open target PID $($candidate.ProcessId); refusing to proceed" }
+  try {
+   $buf=New-Object Text.StringBuilder 32768;$len=$buf.Capacity
+   if (-not [RIFProcess]::QueryFullProcessImageName($h,0,$buf,[ref]$len)) { throw 'Cannot verify target process handle path' }
+   if ([IO.Path]::GetFullPath($buf.ToString()) -ine [IO.Path]::GetFullPath($exe)) { throw 'Process identity changed; refusing to terminate' }
+   Log ('STOP_FORCE pid='+$candidate.ProcessId)
+   $wait=[RIFProcess]::WaitForSingleObject($h,0)
+   if ($wait -eq 258) {
+    if (-not [RIFProcess]::TerminateProcess($h,1)) { if ([RIFProcess]::WaitForSingleObject($h,0) -ne 0) { throw 'Forced termination failed' } }
+    $wait=[RIFProcess]::WaitForSingleObject($h,5000)
+   }
+   if ($wait -ne 0) { throw "Target process did not exit; wait result=$wait" }
+   Log ('STOPPED pid='+$candidate.ProcessId)
+  } finally { [void][RIFProcess]::CloseHandle($h) }
+ }
  Log ('INSTALLER_START action='+$action)
  Log 'TARGET_ACL_NOT_VALIDATED'
  $src=Join-Path $root 'install-patch-no-console.ps1';$text=[IO.File]::ReadAllText($src)
